@@ -1,0 +1,3 @@
+# One lake name per line, spelled as the app shows it. New planting dates for these send a phone alert.
+Lake Casitas
+Lake Piru

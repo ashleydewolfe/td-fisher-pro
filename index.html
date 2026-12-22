@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TD Fisher Pro">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<title>TD Fisher Pro</title>
+<style>
+:root{--bg:#f3f6f7;--card:#fff;--ink:#102a33;--sub:#52666d;--acc:#0b6e8a;--line:#d8e2e5}
+@media(prefers-color-scheme:dark){:root{--bg:#0d171b;--card:#16252b;--ink:#eaf3f5;--sub:#9fb4bb;--acc:#5cc4e0;--line:#27393f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,system-ui,sans-serif;font-size:18px;padding:env(safe-area-inset-top) 14px calc(30px + env(safe-area-inset-bottom))}
+h1{font-size:26px;margin:14px 0 4px}h2{font-size:20px;margin:18px 0 8px}
+.sub{color:var(--sub);font-size:15px}
+input,select,button,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;width:100%}
+.row{display:flex;gap:8px;margin-top:10px}
+.on{background:var(--acc);color:var(--bg);font-weight:600}
+.card{display:block;width:100%;text-align:left;margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card b{display:block}
+a.card{text-decoration:none;color:var(--acc);font-weight:600}
+#banner{margin-top:10px;background:var(--acc);color:var(--bg);border:0}
+img.catch{display:block;max-width:100%;border-radius:10px;margin-top:8px}
+label{display:block;margin-top:10px}
+#map{height:60vh;min-height:360px;margin-top:10px;border-radius:14px;isolation:isolate}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<button id="banner" class="card" hidden></button>
+<div id="main">
+  <h1>TD Fisher Pro</h1><p class="sub" id="status">Loading…</p>
+  <div class="row" id="tabs"><button data-view="list">List</button><button data-view="map">Map</button><button data-view="log">Log</button><button data-view="rules">Rules</button></div>
+  <div id="filters">
+    <div class="row"><input id="q" type="search" placeholder="Search lakes"></div>
+    <div class="row"><select id="show"><option value="all">All lakes</option><option value="planted">Planted lakes</option><option value="upcoming">Planting soon</option><option value="popular">Popular lakes</option><option value="survey">Mountain lakes (surveyed)</option><option value="favs">★ Saved</option></select></div>
+    <div class="row"><select id="fish"></select><select id="county"></select></div>
+    <p class="sub" id="count"></p>
+  </div>
+  <div id="list"></div><div id="map" hidden></div><div id="rules" hidden></div><div id="log" hidden></div>
+  <form id="home" class="row"><label>ZIP code<input id="zip" inputmode="numeric" maxlength="5"></label><label>Radius (miles)<input id="radius" inputmode="numeric" maxlength="3"></label><button style="align-self:end">Set</button></form>
+  <p class="sub" id="homemsg"></p>
+</div>
+<div id="detail" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="lakes.js"></script>
+<script src="info.js"></script>
+<script>
+const el=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const nice=d=>new Date(d+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
+const thisWeek=()=>{const d=new Date();d.setDate(d.getDate()-d.getDay());return d.toLocaleDateString("en-CA")};
+const miles=(a,b)=>{const r=x=>x*Math.PI/180,h=Math.sin(r(b[0]-a[0])/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(r(b[1]-a[1])/2)**2;return 7918*Math.asin(Math.sqrt(h))};
+const isLake=n=>/lake|reservoir|pond/i.test(n)||!/river|creek|canal|slough|aqueduct|fork\b/i.test(n);
+const GROUPS={Trout:/trout/i,"Black bass":/largemouth|smallmouth|spotted bass|black bass/i,"Striped bass":/striped/i,"White bass":/white bass/i,Catfish:/catfish|bullhead/i,Crappie:/crappie/i,"Sunfish / bluegill":/sunfish|bluegill|redear/i,"Salmon / kokanee":/salmon|kokanee/i,Carp:/carp/i};
+const RULE={Trout:"5 a day, 10 in possession (lakes and reservoirs).","Black bass":"5 a day combined, 12 inch minimum in lakes.","Striped bass":"2 a day, 18 inch minimum. In the Southern and Colorado River districts and at New Hogan, San Antonio and Santa Margarita lakes: 10 a day, no size limit.",Catfish:"No statewide limit for most catfish and bullheads.",Crappie:"25 a day, combined with sunfish.","Sunfish / bluegill":"25 a day, combined with crappie.","Salmon / kokanee":"Kokanee and landlocked salmon: generally 5 a day, 10 in possession. Check this water."};
+const SPECIAL={"Lake Casitas":"Black bass: no more than one over 22 inches.","Castaic Lake":"Black bass minimum: sources disagree (12 or 15 inches). Keep none under 15 until you check."};
+
+let plants=load("rows",[]),mountain=load("mountain",[]),stamp=load("stamp",null),error="";
+let home=load("home",{zip:"93010",at:[34.216,-119.038],radius:100}),levels=load("levels",{}),drives={},weather={};
+let favs=load("favs",[]),notes=load("notes",{}),view="list",open=null,waters=[],map,layer,limit=100;
+
+function build(){
+  const m=new Map(), week=thisWeek();
+  const get=(name,county,lat,lon,key)=>{if(!m.has(key))m.set(key,{key,name,county,lat,lon,plants:[],fish:new Set(),src:new Set()});return m.get(key)};
+  for(const r of plants){const w=get(r.name,r.county,r.lat,r.lon,r.name+"|"+r.county);w.plants.push(r);w.src.add("planted");if(r.fish)w.fish.add(r.fish)}
+  const norm=n=>n.toLowerCase().replace(/\b(lake|reservoir)\b/g,"").trim();
+  for(const [name,county,lat,lon,fish] of window.POPULAR||[]){
+    const w=[...m.values()].find(x=>norm(x.name)===norm(name)&&x.lat&&miles([x.lat,x.lon],[lat,lon])<15)||get(name,county,lat,lon,name+"|"+county);
+    w.src.add("popular");fish.split(",").forEach(f=>w.fish.add(f));
+  }
+  for(const s of mountain){const w=get(s.name,"",s.lat,s.lon,"m"+s.id);w.src.add("survey");w.year=s.year;s.fish.forEach(f=>w.fish.add(f))}
+  waters=[...m.values()];
+  for(const w of waters){
+    w.plants.sort((a,b)=>b.date.localeCompare(a.date));
+    w.next=w.plants.filter(p=>p.date>=week).at(-1);
+    w.fish=new Set([...new Map([...w.fish].map(f=>[f.toLowerCase(),f])).values()]);
+    w.dist=w.lat?miles(home.at,[w.lat,w.lon]):Infinity;
+  }
+  const opt=(v,all)=>`<option value="">${all}</option>`+v.map(x=>`<option>${esc(x)}</option>`).join("");
+  const c=el("county").value,f=el("fish").value;
+  el("county").innerHTML=opt([...new Set(waters.flatMap(w=>w.county.split(", ")).filter(Boolean))].sort(),"Any county");
+  el("fish").innerHTML=opt(Object.keys(GROUPS),"Any fish");
+  el("county").value=c;el("fish").value=f;
+}
+
+function filtered(){
+  const q=el("q").value.toLowerCase(),show=el("show").value,fish=el("fish").value,county=el("county").value;
+  return waters.filter(w=>isLake(w.name)&&w.name.toLowerCase().includes(q)
+    &&(!county||w.county.split(", ").includes(county))
+    &&(!fish||[...w.fish].some(f=>GROUPS[fish].test(f)))
+    &&(show==="all"||(show==="upcoming"?w.next:show==="favs"?favs.includes(w.key):w.src.has(show))))
+    .sort((a,b)=>show==="upcoming"?a.next.date.localeCompare(b.next.date)||a.dist-b.dist:a.dist-b.dist||a.name.localeCompare(b.name));
+}
+
+const summary=w=>w.next?"Planting week of "+nice(w.next.date):w.plants.length?"Last planted week of "+nice(w.plants[0].date):w.src.has("survey")?"Fish found in survey, "+(w.year||"year unknown"):"No planting listed";
+const away=w=>isFinite(w.dist)?Math.round(w.dist)+" mi":"";
+
+function banner(){
+  const n=waters.filter(w=>w.next&&w.dist<=home.radius&&isLake(w.name)).sort((a,b)=>a.next.date.localeCompare(b.next.date)||a.dist-b.dist)[0];
+  const b=el("banner");b.hidden=!!open||!plants.length;
+  if(n){b.dataset.open=n.key;b.innerHTML=`<b>Next plant near ${home.zip}: ${esc(n.name)}</b>Week of ${nice(n.next.date)} · ${away(n)} away${drive(n)?" · "+drive(n):""}`;getDrive(n)}
+  else{delete b.dataset.open;b.innerHTML="<b>No upcoming plant listed within ${home.radius} miles of ${home.zip}</b>"}
+}
+
+function drawList(l){
+  el("list").innerHTML=l.slice(0,limit).map(w=>`<button class="card" data-open="${esc(w.key)}"><b>${esc(w.name)}</b><span class="sub">${esc([w.county,away(w)].filter(Boolean).join(" · "))}<br>${esc([...w.fish].join(", "))}<br>${summary(w)}</span></button>`).join("")
+    +(l.length>limit?`<button class="card" data-more>Show more</button>`:l.length?"":`<p class="sub">No lakes match.</p>`);
+}
+
+function drawMap(l){
+  if(!window.L){el("map").textContent="The map needs an internet connection.";return}
+  if(!map){
+    map=L.map("map",{preferCanvas:true}).setView(home.at,8);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:"© OpenStreetMap contributors"}).addTo(map);
+    layer=L.layerGroup().addTo(map);
+      }
+  map.invalidateSize();layer.clearLayers();
+  L.circle(home.at,{radius:home.radius*1609.34,fill:false,weight:1,interactive:false}).addTo(layer);
+  for(const w of l){
+    if(!w.lat)continue;
+    const color=w.next?"#e8590c":w.plants.length?"#0b6e8a":w.src.has("popular")?"#2b8a3e":"#868e96";
+    const b=document.createElement("button");b.dataset.open=w.key;b.innerHTML=`<b>${esc(w.name)}</b><br>${summary(w)}<br>Details ›`;
+    L.circleMarker([w.lat,w.lon],{radius:9,color,fillOpacity:.8}).bindPopup(b).addTo(layer);
+  }
+}
+
+function drawRules(){
+  el("rules").innerHTML=`<h2>License</h2><div class="card">Needed at age 16 and up. Good for 365 days.<br>Resident: $64.54 in 2026, $66.96 in 2027.<br>One day: $21.09 in 2026, $21.86 in 2027.<br>Free fishing days 2027: July 3 and September 4.</div>
+  <a class="card" target="_blank" rel="noopener" href="https://wildlife.ca.gov/Licensing/Fishing">Buy a license ›</a>
+  <h2>Daily limits (general)</h2>${Object.entries(RULE).map(([k,v])=>`<div class="card"><b>${k}</b>${v}</div>`).join("")}
+  <h2>Barbless hooks</h2><div class="card">Some waters allow only artificial lures with barbless hooks. Many streams also require this, with zero trout kept, from November 16 until late April. Check the water before you go.</div>
+  <p class="sub">Checked December 22, 2026, partly from unofficial summaries. Special rules for a lake override these.</p>
+  <a class="card" target="_blank" rel="noopener" href="https://wildlife.ca.gov/Regulations">Official CDFW regulations ›</a>`;
+}
+
+function detail(w){
+  const week=thisWeek(),s=encodeURIComponent(w.name+" "+(w.county?w.county+" County ":"California ")+"fishing report");
+  const link=(u,t)=>`<a class="card" target="_blank" rel="noopener" href="${u}">${t} ›</a>`;
+  const items=a=>a.length?a.map(p=>`<div class="card">Week of ${nice(p.date)}<br><span class="sub">${esc(p.fish)}</span></div>`).join(""):`<p class="sub">None listed.</p>`;
+  const rules=Object.keys(RULE).filter(g=>[...w.fish].some(f=>GROUPS[g].test(f)));
+  el("detail").innerHTML=`<div class="row"><button data-back>‹ Back</button><button data-fav="${esc(w.key)}" class="${favs.includes(w.key)?"on":""}">${favs.includes(w.key)?"★ Saved":"☆ Save"}</button></div>
+  <h1>${esc(w.name)}</h1><p class="sub">${esc([w.county,away(w)&&away(w)+" from "+home.zip+" (straight line)"].filter(Boolean).join(" · "))}</p>
+  ${link("https://www.google.com/search?q="+s+"&tbs=qdr:m","Latest fishing reports")}
+  ${w.lat?link(`https://maps.apple.com/?daddr=${w.lat},${w.lon}`,"Directions"):""}
+  <div id="drive" class="sub">${esc(drive(w))}</div>
+  ${infoBlock(w)}
+  <h2>Weather and wind</h2><div id="weather" class="sub">Loading…</div>
+  <h2>Water level</h2>${levelBlock(w)}
+  ${link("https://www.google.com/search?q="+encodeURIComponent(w.name+" boat launch ramp status")+"&tbs=qdr:m","Boat ramp status")}
+  <button class="card" data-catch="${esc(w.name)}">＋ Log a catch here</button>
+  <p class="sub">Check that the lake is open to the public before driving out.</p>
+  <h2>Fish</h2><p>${esc([...w.fish].join(", ")||"Not listed")}</p><p class="sub">${w.src.has("survey")?"From a "+(w.year||"past")+" CDFW survey. It may have changed.":"May not be every species in the lake."}</p>
+  <h2>Limits</h2>${SPECIAL[w.name]?`<div class="card"><b>This lake</b>${SPECIAL[w.name]}</div>`:""}${rules.map(g=>`<div class="card"><b>${g}</b>${RULE[g]}</div>`).join("")}
+  ${link("https://wildlife.ca.gov/Regulations","Check special rules")}
+  ${link("https://oehha.ca.gov/fish/fish-advisories","Is the fish safe to eat?")}
+  <h2>Coming up</h2>${items(w.plants.filter(p=>p.date>=week).reverse())}<h2>Past plants</h2>${items(w.plants.filter(p=>p.date<week))}
+  <h2>My notes</h2><textarea rows="4" data-note="${esc(w.key)}" placeholder="Best spots, bait, catches…">${esc(notes[w.key])}</textarea>`;
+}
+
+function render(){
+  const w=open&&waters.find(x=>x.key===open);if(!w)open=null;
+  el("main").hidden=!!w;el("detail").hidden=!w;banner();
+  if(w){detail(w);getDrive(w);getWeather(w);return}
+  el("status").innerHTML=(stamp?"Updated "+new Date(stamp).toLocaleDateString():"Not loaded yet")+(error?"<br>"+esc(error):"");
+  for(const b of el("tabs").children)b.className=b.dataset.view===view?"on":"";
+  el("filters").hidden=view==="rules";el("list").hidden=view!=="list";el("map").hidden=view!=="map";el("rules").hidden=view!=="rules";el("log").hidden=view!=="log";el("home").hidden=view==="rules"||view==="log";
+  el("zip").value=home.zip;el("radius").value=home.radius;
+  el("filters").hidden=view==="rules"||view==="log";
+  if(view==="rules")return drawRules();
+  if(view==="log")return drawLog();
+  const l=filtered();el("count").textContent=l.length+" lakes, nearest first"+(view==="map"?". Orange: planting soon. Blue: planted before. Green: popular. Gray: surveyed.":"");
+  view==="map"?drawMap(l):drawList(l);
+}
+
+async function refresh(){
+  const getJSON=async f=>{const r=await fetch(f+"?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw new Error("HTTP "+r.status);return r.json()};
+  try{const j=await getJSON("data.json");plants=j.rows;stamp=Date.parse(j.updated);save("rows",plants);save("stamp",stamp)}
+  catch(e){error="Couldn't update planting dates. Showing saved data."}
+  try{levels=await getJSON("levels.json");save("levels",levels)}catch{}
+  try{mountain=await getJSON("mountain.json");save("mountain",mountain)}catch{}
+  build();render();
+}
+
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+  if(d.view){view=d.view}
+  else if(d.open){open=d.open;render();scrollTo(0,0);return}
+  else if("back" in d)open=null;
+  else if("catch" in d){open=null;view="log";render();el("c-lake").value=d.catch;scrollTo(0,0);return}
+  else if(d.del){if(confirm("Delete this catch?"))catches("delete",+d.del).then(drawLog);return}
+  else if("more" in d)limit+=100;
+  else if(d.fav){favs=favs.includes(d.fav)?favs.filter(k=>k!==d.fav):[...favs,d.fav];save("favs",favs)}
+  else return;
+  render();
+});
+document.addEventListener("input",e=>{
+  const t=e.target;
+  if(t.dataset.note){notes[t.dataset.note]=t.value;save("notes",notes)}
+  else if(["q","show","fish","county"].includes(t.id)){limit=100;render()}
+});
+// ---- visitor info, levels, drive time, weather ----
+function infoBlock(w){
+  const i=(window.INFO||{})[w.name];
+  const search="https://www.google.com/search?q="+encodeURIComponent(w.name+" hours fees phone");
+  if(!i)return `<a class="card" target="_blank" rel="noopener" href="${search}">Find hours, fees and phone ›</a>`;
+  return `<div class="card">${i.hours?`<b>Hours</b>${i.hours}`:""}${i.fee?`<b>Fees</b>${i.fee}`:""}<b>Phone</b><a href="tel:${i.phone}">${i.phone}</a></div><a class="card" target="_blank" rel="noopener" href="${i.url||search}">${i.url?"Visitor page":"Check hours and fees"} ›</a>`;
+}
+function levelBlock(w){
+  const l=levels[w.name];
+  if(!l)return `<p class="sub">No water level feed for this lake.</p>`;
+  const c=l.change==null?"":`<br>${l.change>=0?"Up":"Down"} ${Math.abs(l.change).toLocaleString()} acre-feet in a week`;
+  return `<div class="card">${l.af.toLocaleString()} acre-feet stored on ${nice(l.date)}${c}</div>`;
+}
+const driveKey=w=>home.zip+"|"+w.key;
+function drive(w){const d=drives[driveKey(w)];return d?`About ${d} drive, without traffic`:""}
+async function getDrive(w){
+  const k=driveKey(w);if(!w.lat||k in drives)return;drives[k]="";
+  try{
+    const j=await (await fetch(`https://router.project-osrm.org/route/v1/driving/${home.at[1]},${home.at[0]};${w.lon},${w.lat}?overview=false`)).json();
+    const m=Math.round(j.routes[0].duration/60);drives[k]=m<60?m+" min":Math.floor(m/60)+" hr "+m%60+" min";
+  }catch{return}
+  banner();if(open===w.key&&el("drive"))el("drive").textContent=drive(w);
+}
+async function getWeather(w){
+  const show=h=>{if(open===w.key&&el("weather"))el("weather").innerHTML=h};
+  if(!w.lat)return show("No location for this lake.");
+  try{
+    let x=weather[w.key];
+    if(!x||Date.now()-x.at>18e5){
+      const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${w.lat}&longitude=${w.lon}&daily=temperature_2m_max,temperature_2m_min,wind_speed_10m_max,wind_gusts_10m_max,precipitation_probability_max&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=5`);
+      x=weather[w.key]={at:Date.now(),d:(await r.json()).daily};
+    }
+    const d=x.d,n=Math.round;
+    show(d.time.map((t,i)=>`<div class="card"><b>${new Date(t+"T12:00").toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})}</b>${n(d.temperature_2m_max[i])}° / ${n(d.temperature_2m_min[i])}°F · rain ${d.precipitation_probability_max[i]??0}%<br>Wind ${n(d.wind_speed_10m_max[i])} mph, gusts ${n(d.wind_gusts_10m_max[i])}</div>`).join("")+`<p>Weather: Open-Meteo.com</p>`);
+  }catch{show("Weather isn't available right now.")}
+}
+el("home").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const zip=el("zip").value.trim(),radius=+el("radius").value,msg=el("homemsg");
+  if(!/^\d{5}$/.test(zip)||!(radius>0))return msg.textContent="Enter a 5-digit ZIP and a radius.";
+  try{
+    let at=home.at;
+    if(zip!==home.zip){const r=await fetch("https://api.zippopotam.us/us/"+zip);if(!r.ok)throw 0;const p=(await r.json()).places[0];at=[+p.latitude,+p.longitude]}
+    home={zip,at,radius};save("home",home);msg.textContent="Saved.";build();render();
+    if(map)map.setView(at,8);
+  }catch{msg.textContent="Couldn't find that ZIP."}
+});
+// ---- catch log (stays on this phone) ----
+function catches(op,arg){return new Promise((ok,no)=>{
+  const open=indexedDB.open("tdfisher",1);
+  open.onupgradeneeded=()=>open.result.createObjectStore("catches",{keyPath:"id"});
+  open.onerror=()=>no(open.error);
+  open.onsuccess=()=>{const t=open.result.transaction("catches",op==="getAll"?"readonly":"readwrite");const r=t.objectStore("catches")[op](arg);t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)};
+})}
+async function shrink(file){
+  const img=new Image();img.src=URL.createObjectURL(file);await img.decode();
+  const k=Math.min(1,900/Math.max(img.width,img.height)),c=document.createElement("canvas");
+  c.width=img.width*k;c.height=img.height*k;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  URL.revokeObjectURL(img.src);return c.toDataURL("image/jpeg",.8);
+}
+async function drawLog(){
+  if(!el("c-form")){
+    el("log").innerHTML=`<form id="c-form" class="card"><label>Date<input id="c-date" type="date" required></label><label>Lake<input id="c-lake" required></label><label>Fish<input id="c-fish"></label><label>Size or weight<input id="c-size"></label><label>Bait or lure<input id="c-bait"></label><label>Photo<input id="c-photo" type="file" accept="image/*"></label><button class="on">Save catch</button><p id="c-msg" class="sub"></p></form><div id="c-list"></div>`;
+    el("c-date").value=new Date().toLocaleDateString("en-CA");
+    el("c-form").onsubmit=async e=>{
+      e.preventDefault();
+      try{
+        const v=k=>el("c-"+k).value.trim(),file=el("c-photo").files[0];
+        await catches("put",{id:Date.now(),date:v("date"),lake:v("lake"),fish:v("fish"),size:v("size"),bait:v("bait"),photo:file?await shrink(file):""});
+        for(const k of ["fish","size","bait","photo"])el("c-"+k).value="";
+        el("c-msg").textContent="Saved on this phone.";drawLog();
+      }catch{el("c-msg").textContent="Couldn't save. Try without the photo."}
+    };
+  }
+  try{
+    const all=(await catches("getAll")).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+    el("c-list").innerHTML=all.map(c=>`<div class="card"><b>${esc([c.fish||"Catch",c.size].filter(Boolean).join(", "))}</b>${esc(c.lake)} · ${nice(c.date)}<br>${esc(c.bait)}${c.photo?`<img class="catch" src="${c.photo}" alt="">`:""}<button data-del="${c.id}">Delete</button></div>`).join("")||`<p class="sub">No catches yet.</p>`;
+  }catch{el("c-list").textContent="The log isn't available in this browser."}
+}
+build();render();refresh();
+</script>
+</body>
+</html>

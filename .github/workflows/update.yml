@@ -1,0 +1,37 @@
+name: TD Fisher Pro
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 14 * * *"   # every morning, California time
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: publish
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 fetch.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      - run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          git add data.json
+          for f in mountain.json levels.json; do if [ -f $f ]; then git add $f; fi; done
+          git diff --cached --quiet || git commit -m "Update planting data"
+          git push
+      - run: mkdir site && cp index.html info.js lakes.js icon.png *.json site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
