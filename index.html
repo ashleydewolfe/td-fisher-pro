@@ -29,7 +29,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .brand{font-size:21px;font-weight:700;letter-spacing:-.01em;margin:0}
 .pill{display:flex;align-items:center;gap:5px;background:rgba(255,255,255,.14);border-radius:99px;padding:8px 13px;font-size:15px;white-space:nowrap}
 .pill svg.i{width:17px;height:17px}
-#banner{display:block;width:100%;margin-top:22px}
+#banner{display:block;width:100%;margin-top:4px}
 #banner span{display:block}
 #banner .when{font-size:15px;color:#a9d6e3}
 #banner .name{font-size:34px;line-height:1.12;margin:4px 0 10px}
@@ -68,6 +68,32 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .badge.soon small{color:#fff}
 h2{font-size:20px;margin:26px 2px 10px;letter-spacing:-.01em}
 .pad{padding:14px}
+details{padding:0 14px}
+details+details{border-top:1px solid var(--line)}
+summary{padding:13px 0;font-weight:600;cursor:pointer}
+details p{margin:0 0 14px;font-size:15px}
+.eat{width:100%;border-collapse:collapse;font-size:14px}
+.eat th{font-size:12px;color:var(--sub);text-align:left;vertical-align:bottom;font-weight:600}
+.eat td,.eat th{padding:7px 4px 7px 0;border-bottom:1px solid var(--line)}
+.eat td.soon{font-size:14px}
+figure{margin:14px 0 0}
+figure img{display:block;width:100%;height:210px;object-fit:cover;border-radius:16px}
+figcaption{font-size:12px;text-align:right;margin-top:3px}
+figcaption a{color:inherit}
+.fish{display:block;width:100%;height:auto;overflow:visible}
+#hero{width:200px;margin:10px 0 -6px auto;transform:rotate(-4deg);filter:drop-shadow(0 10px 12px rgba(0,0,0,.35))}
+.school{display:flex!important;gap:6px;margin:3px 0 1px}
+.school .mini{width:40px;height:20px}
+.fishgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fishgrid button{display:flex;flex-direction:column;align-items:center;text-align:center;background:var(--field);border-radius:14px;padding:10px 8px}
+.fishgrid b{font-size:15px;margin-top:6px}
+.fishgrid .sub{font-size:13px}
+.fishgrid+.tags{margin-top:10px}
+.species{margin-bottom:14px;scroll-margin-top:12px}
+.portrait{background:var(--field);padding:18px 34px}
+.species h3{font-size:24px;margin:0 0 6px}
+.species p{margin:0 0 10px;font-size:15px}
+.find{color:var(--acc);font-weight:600;font-size:15px}
 .more{display:block;width:100%;text-align:center;padding:14px;color:var(--acc);font-weight:600}
 
 /* lake page */
@@ -110,6 +136,7 @@ nav button.on{color:var(--acc);font-weight:700}
 <div id="main">
   <header class="water"><div class="wrap">
     <div class="top"><h1 class="brand">TD Fisher Pro</h1><button class="pill" data-sheet id="where"></button></div>
+    <div id="hero" aria-hidden="true"></div>
     <button id="banner" hidden></button>
     <p class="fine" id="status">Loading…</p>
   </div></header>
@@ -119,7 +146,7 @@ nav button.on{color:var(--acc);font-weight:700}
       <div id="chips"></div>
       <p class="sub" id="count"></p>
     </div>
-    <div id="list"></div><div id="map" hidden></div><div class="key sub" id="key" hidden></div><div id="rules" hidden></div><div id="log" hidden></div>
+    <div id="list"></div><div id="map" hidden></div><div class="key sub" id="key" hidden></div><div id="rules" hidden></div><div id="guide" hidden></div><div id="log" hidden></div>
   </div>
 </div>
 <div id="detail" hidden></div>
@@ -152,7 +179,8 @@ const miles=(a,b)=>{const r=x=>x*Math.PI/180,h=Math.sin(r(b[0]-a[0])/2)**2+Math.
 const isLake=n=>/lake|reservoir|pond/i.test(n)||!/river|creek|canal|slough|aqueduct|fork\b/i.test(n);
 const GROUPS={Trout:/trout/i,"Black bass":/largemouth|smallmouth|spotted bass|black bass/i,"Striped bass":/striped/i,"White bass":/white bass/i,Catfish:/catfish|bullhead/i,Crappie:/crappie/i,"Sunfish / bluegill":/sunfish|bluegill|redear/i,"Salmon / kokanee":/salmon|kokanee/i,Carp:/carp/i};
 const RULE={Trout:"5 a day, 10 in possession (lakes and reservoirs).","Black bass":"5 a day combined, 12 inch minimum in lakes.","Striped bass":"2 a day, 18 inch minimum. In the Southern and Colorado River districts and at New Hogan, San Antonio and Santa Margarita lakes: 10 a day, no size limit.",Catfish:"No statewide limit for most catfish and bullheads.",Crappie:"25 a day, combined with sunfish.","Sunfish / bluegill":"25 a day, combined with crappie.","Salmon / kokanee":"Kokanee and landlocked salmon: generally 5 a day, 10 in possession. Check this water."};
-const SPECIAL={"Lake Casitas":"Black bass: no more than one over 22 inches.","Castaic Lake":"Black bass minimum: sources disagree (12 or 15 inches). Keep none under 15 until you check."};
+const norm=n=>n.toLowerCase().replace(/\(.*?\)/g," ").replace(/\b(lakes?|reservoir)\b/g," ").replace(/\s(upper|lower)\s*$/,"").replace(/[^a-z0-9]+/g," ").trim();
+let advice=load("advice",{}),spots=load("spots",[]);
 
 let plants=load("rows",[]),mountain=load("mountain",[]),stamp=load("stamp",null),error="";
 let home=load("home",{zip:"93010",at:[34.216,-119.038],radius:100}),levels=load("levels",{}),drives={},weather={};
@@ -162,7 +190,6 @@ function build(){
   const m=new Map(), week=thisWeek();
   const get=(name,county,lat,lon,key)=>{if(!m.has(key))m.set(key,{key,name,county,lat,lon,plants:[],fish:new Set(),src:new Set()});return m.get(key)};
   for(const r of plants){const w=get(r.name,r.county,r.lat,r.lon,r.name+"|"+r.county);w.plants.push(r);w.src.add("planted");if(r.fish)w.fish.add(r.fish)}
-  const norm=n=>n.toLowerCase().replace(/\b(lake|reservoir)\b/g,"").trim();
   for(const [name,county,lat,lon,fish] of window.POPULAR||[]){
     const w=[...m.values()].find(x=>norm(x.name)===norm(name)&&x.lat&&miles([x.lat,x.lon],[lat,lon])<15)||get(name,county,lat,lon,name+"|"+county);
     w.src.add("popular");fish.split(",").forEach(f=>w.fish.add(f));
@@ -195,7 +222,7 @@ const summary=w=>w.next?"Planting week of "+nice(w.next.date):w.plants.length?"L
 const away=w=>isFinite(w.dist)?Math.round(w.dist)+" mi":"";
 const short=(d,o)=>new Date(d+"T12:00:00").toLocaleDateString("en-US",o);
 
-const ICON={lakes:'<path d="M2 12c3-5 7-7 11-7 4 0 7 3 9 7-2 4-5 7-9 7-4 0-8-2-11-7Z"/><path d="M2 8c2 2 2 6 0 8"/><circle cx="17" cy="10.5" r=".8"/>',
+const ICON={water:'<path d="M3 7c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 12c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 17c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>',lakes:'<path d="M2 12c3-5 7-7 11-7 4 0 7 3 9 7-2 4-5 7-9 7-4 0-8-2-11-7Z"/><path d="M2 8c2 2 2 6 0 8"/><circle cx="17" cy="10.5" r=".8"/>',
 map:'<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2ZM9 4v14M15 6v14"/>',log:'<path d="M5 3h12a2 2 0 0 1 2 2v16H7a2 2 0 0 1-2-2V3ZM5 17a2 2 0 0 1 2-2h12M9 7h6"/>',
 rules:'<path d="m3 15 12-12 6 6L9 21l-6-6ZM7 11l2 2M10 8l3 3M13 5l2 2"/>',pin:'<path d="M12 21s7-6 7-11a7 7 0 1 0-14 0c0 5 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/>',
 search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',tune:'<path d="M4 7h16M7 12h10M10 17h4"/>',chev:'<path d="m9 6 6 6-6 6"/>',left:'<path d="m15 5-7 7 7 7"/>',
@@ -214,11 +241,23 @@ function banner(){
   getDrive(w);
 }
 
+const art=(k,c)=>window.fishSVG?.(k,c)||"";
+const groupsOf=w=>Object.keys(GROUPS).filter(g=>[...w.fish].some(f=>GROUPS[g].test(f)));
+const stripe=w=>{const g=window.fishSVG?groupsOf(w):[];return g.length?`<span class="school">${g.slice(0,5).map(k=>art(k,"mini")).join("")}</span>`:`<span class="sub one">${esc([...w.fish].join(", ")||w.county)}</span>`};
+function school(w){
+  const g=groupsOf(w),other=[...w.fish].filter(f=>!g.some(k=>GROUPS[k].test(f)));
+  return (g.length?`<div class="fishgrid">${g.map(k=>`<button data-guide="${k}">${art(k)}<b>${k}</b><span class="sub">${esc([...w.fish].filter(f=>GROUPS[k].test(f)).join(", "))}</span></button>`).join("")}</div>`:"")
+    +(other.length?`<div class="tags">${other.map(f=>`<span>${esc(f)}</span>`).join("")}</div>`:"")+(w.fish.size?"":"Not listed");
+}
+function drawGuide(){
+  el("guide").innerHTML=`<h2>Fish guide</h2>`+Object.keys(GROUPS).map(k=>`<article class="group species" id="fish-${k.split(" ")[0]}"><div class="portrait">${art(k)}</div><div class="pad"><h3 class="serif">${k}</h3><p>${window.FISH_ID?.[k]||""}</p>${window.TIPS?.[k]?`<p><b>Bait:</b> ${TIPS[k][0]}. ${TIPS[k][1]}</p>`:""}${RULE[k]?`<p class="sub"><b>Limit:</b> ${RULE[k]}</p>`:""}<button class="find" data-findfish="${k}">Show lakes with ${k.toLowerCase()}</button></div></article>`).join("")+`<p class="sub">Drawings and tips are a general guide, not official identification.</p>`;
+}
+
 function row(w){
   const badge=w.next?`<span class="badge soon"><small>${short(w.next.date,{month:"short"})}</small><b>${short(w.next.date,{day:"numeric"})}</b></span>`
     :`<span class="badge">${isFinite(w.dist)?`<b>${Math.round(w.dist)}</b><small>miles</small>`:icon("lakes")}</span>`;
   const sub=w.next?`<span class="soon">${summary(w)}${w.dist<Infinity?", "+away(w):""}</span>`:`<span class="sub">${summary(w)}</span>`;
-  return `<button class="item" data-open="${esc(w.key)}">${badge}<span class="main"><span class="name serif one">${esc(w.name)}</span><span class="sub one">${esc([...w.fish].join(", ")||w.county)}</span>${sub}</span>${icon("chev","chev")}</button>`;
+  return `<button class="item" data-open="${esc(w.key)}">${badge}<span class="main"><span class="name serif one">${esc(w.name)}</span>${stripe(w)}${sub}</span>${icon("chev","chev")}</button>`;
 }
 function drawList(l){
   el("list").innerHTML=l.length?`<div class="group">${l.slice(0,limit).map(row).join("")}${l.length>limit?`<button class="more" data-more>Show more lakes</button>`:""}</div>`
@@ -252,6 +291,58 @@ function drawRules(){
 }
 const link=(u,t)=>`<a class="item" target="_blank" rel="noopener" href="${u}"><span class="main">${t}</span>${icon("chev","chev")}</a>`;
 
+const sameCounty=(w,c)=>w.county.split(", ").includes(c);
+function rulesBlock(w,groups){
+  const n=norm(w.name),all=(window.LAKE_RULES||[]).filter(r=>norm(r[0])===n);
+  const here=all.filter(r=>sameCounty(w,r[1])),maybe=w.county?[]:all;
+  const card=(t,x,c="")=>`<div class="item"><span class="main"><b class="${c}">${t}</b><span class="sub">${x}</span></span></div>`;
+  return `<div class="group">${here.map(r=>card("This lake",r[2],"soon")).join("")}${maybe.map(r=>card("A lake with this name in "+r[1]+" County",r[2],"soon")).join("")}${groups.map(g=>card(g,RULE[g])).join("")}${here.length||groups.length||maybe.length?"":card("No limits to show","The fish here are not listed.")}</div>
+  <p class="sub">From state regulations, checked December 22, 2026. Signs at the lake and emergency closures come first.</p>`;
+}
+const meals=v=>v===""?"not listed":+v===0?"Don't eat":v+" a week";
+function adviceBlock(w){
+  const n=norm(w.name);
+  const found=Object.entries(advice).filter(([k,a])=>!/statewide/i.test(k)&&k.split(/ and |,|\//).some(p=>norm(p)===n)&&(!w.county||w.county.split(", ").some(c=>a.county.includes(c))));
+  const general=Object.entries(advice).find(([k])=>/statewide/i.test(k)&&/lakes/i.test(k));
+  const list=found.length?found:general?[general]:[];
+  if(!list.length)return `<div class="group">${link("https://oehha.ca.gov/fish/fish-advisories","Safe eating advice (not loaded yet)")}</div>`;
+  return list.map(([k,a])=>`<div class="group pad"><p class="sub" style="margin:0 0 8px">${found.length?"Advice for "+esc(k):"No advice for this lake alone. This is the state's general advice for lakes."}</p>
+  <table class="eat"><tr><th>Fish</th><th>Women 18–49, kids</th><th>Others</th></tr>${a.fish.map(f=>`<tr><td>${esc(f[0])}</td><td class="${f[1]!==""&&+f[1]===0?"soon":""}">${meals(f[1])}</td><td class="${f[2]!==""&&+f[2]===0?"soon":""}">${meals(f[2])}</td></tr>`).join("")}</table></div>`).join("")+`<p class="sub">Servings of 8 oz. Source: California OEHHA.</p>`;
+}
+function spotsBlock(w){
+  if(!spots.length)return `<div class="group pad sub">Ramp and shop locations haven't loaded yet.</div>`;
+  const near=(kind,max)=>w.lat?spots.filter(s=>s[0]===kind).map(s=>[miles([w.lat,w.lon],[s[2],s[3]]),s]).filter(x=>x[0]<=max).sort((a,b)=>a[0]-b[0]).slice(0,4):[];
+  const rows=[["ramp","Boat ramp",3],["spot","Fishing spot",3],["shop","Tackle shop",15]].flatMap(([k,label,max])=>near(k,max).map(([d,s])=>`<a class="item" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s[2]},${s[3]}"><span class="main">${esc(s[1]||label)}<span class="sub">${label}, ${d<10?d.toFixed(1):Math.round(d)} mi from the lake's map point${s[4]?", "+esc(s[4]):""}</span></span>${icon("chev","chev")}</a>`));
+  return rows.length?`<div class="group">${rows.join("")}</div><p class="sub">From OpenStreetMap. May be incomplete.</p>`:`<div class="group pad sub">None mapped near this lake.</div>`;
+}
+const tipsBlock=groups=>groups.length?`<div class="group">${groups.filter(g=>window.TIPS?.[g]).map(g=>`<details><summary>${g}</summary><p><b>Bait:</b> ${TIPS[g][0]}.<br>${TIPS[g][1]}</p></details>`).join("")}</div>`:`<div class="group pad sub">The fish here are not listed.</div>`;
+
+// Photo and official website, from Wikipedia and Wikidata. Only an article with the same name, near this lake.
+let wiki=load("wiki",{});
+async function getWiki(w){
+  const paint=x=>{
+    if(open!==w.key||!el("photo"))return;
+    if(x.img)el("photo").innerHTML=`<figure><img src="${esc(x.img)}" alt="Photo of ${esc(w.name)}"><figcaption class="sub"><a target="_blank" rel="noopener" href="${esc(x.credit)}">Photo credit, Wikimedia</a></figcaption></figure>`;
+    const site=x.site||(window.INFO||{})[w.name]?.url;
+    el("website").innerHTML=(site?link(esc(site),"Lake website"):link("https://www.google.com/search?q="+encodeURIComponent(w.name+" "+w.county+" official website"),"Find the lake website"))+(x.article?link(esc(x.article),"About this lake (Wikipedia)"):"");
+  };
+  paint(wiki[w.key]||{});
+  if(wiki[w.key]||!w.lat)return;
+  const api=async(host,q)=>{const r=await fetch(`https://${host}/w/api.php?${q}&format=json&origin=*`);if(!r.ok)throw 0;return r.json()};
+  try{
+    const j=await api("en.wikipedia.org","action=query&generator=search&gsrlimit=6&prop=pageimages|coordinates|pageprops&piprop=thumbnail|name&pithumbsize=900&colimit=6&gsrsearch="+encodeURIComponent(w.name+" California lake"));
+    const p=Object.values(j.query?.pages||{}).sort((a,b)=>a.index-b.index).find(p=>norm(p.title.split(",")[0])===norm(w.name)&&p.coordinates&&miles([w.lat,w.lon],[p.coordinates[0].lat,p.coordinates[0].lon])<12);
+    const x={};
+    if(p){
+      x.article="https://en.wikipedia.org/?curid="+p.pageid;
+      if(p.thumbnail&&!/\.svg/i.test(p.pageimage)){x.img=p.thumbnail.source;x.credit="https://commons.wikimedia.org/wiki/File:"+encodeURIComponent(p.pageimage)}
+      const id=p.pageprops?.wikibase_item;
+      if(id){const c=await api("www.wikidata.org","action=wbgetclaims&property=P856&entity="+id);const u=c.claims?.P856?.[0]?.mainsnak?.datavalue?.value;if(/^https?:/.test(u))x.site=u}
+    }
+    wiki[w.key]=x;save("wiki",wiki);paint(x);
+  }catch{}
+}
+
 function detail(w){
   const week=thisWeek(),s=encodeURIComponent(w.name+" "+(w.county?w.county+" County ":"California ")+"fishing report");
   const items=a=>a.length?`<div class="group">${a.map(p=>`<div class="item"><span class="main">Week of ${nice(p.date)}</span><span class="sub">${esc(p.fish)}</span></div>`).join("")}</div>`:`<div class="group pad sub">None listed.</div>`;
@@ -260,6 +351,7 @@ function detail(w){
   el("detail").innerHTML=`<header class="water"><div class="wrap"><button class="back" data-back>${icon("left")}Lakes</button>
   <h1 class="serif">${esc(w.name)}</h1><p class="sub">${esc([w.county&&w.county+" County",away(w)&&away(w)+" from "+home.zip].filter(Boolean).join(", "))}</p>
   <p class="sub" id="drive">${drive(w)?esc(drive(w))+" without traffic":""}</p></div></header><div class="wrap">
+  <div id="photo"></div>
   <div class="actions">
   ${w.lat?`<a target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${w.lat},${w.lon}">${icon("nav")}Directions</a>`:""}
   <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${s}&tbs=qdr:m">${icon("report")}Reports</a>
@@ -267,13 +359,17 @@ function detail(w){
   <button data-fav="${esc(w.key)}" class="${fav?"on":""}" aria-pressed="${fav}">${icon("star")}${fav?"Saved":"Save"}</button></div>
   <h2>Planting</h2>${items(w.plants.filter(p=>p.date>=week).reverse())}
   <h2>Weather and wind</h2><div id="weather" class="group pad sub">Loading…</div>
-  <h2>Fish here</h2><div class="group pad">${w.fish.size?`<div class="tags">${[...w.fish].map(f=>`<span>${esc(f)}</span>`).join("")}</div>`:"Not listed"}<p class="sub" style="margin:10px 0 0">${w.src.has("survey")?"From a "+(w.year||"past")+" CDFW survey. It may have changed.":"May not be every species in the lake."}</p></div>
-  <h2>Limits</h2><div class="group">${SPECIAL[w.name]?`<div class="item"><span class="main"><b class="soon">This lake</b><span class="sub">${SPECIAL[w.name]}</span></span></div>`:""}${rules.map(g=>`<div class="item"><span class="main"><b>${g}</b><span class="sub">${RULE[g]}</span></span></div>`).join("")}${link("https://wildlife.ca.gov/Regulations","Check special rules")}</div>
+  <h2>Fish here</h2><div class="group pad">${school(w)}<p class="sub" style="margin:10px 0 0">${w.src.has("survey")?"From a "+(w.year||"past")+" CDFW survey. It may have changed.":"May not be every species in the lake."}</p></div>
+  <h2>Rules and limits</h2>${rulesBlock(w,rules)}
+  <h2>How to catch them</h2>${tipsBlock(rules)}
+  <h2>Is it safe to eat?</h2>${adviceBlock(w)}
+  <h2>Ramps, spots and tackle</h2>${spotsBlock(w)}
   <h2>Before you go</h2>${infoBlock(w)}
-  <div class="group" style="margin-top:10px">${link("https://www.google.com/search?q="+encodeURIComponent(w.name+" boat launch ramp status")+"&tbs=qdr:m","Boat ramp status")}${link("https://oehha.ca.gov/fish/fish-advisories","Is the fish safe to eat?")}</div>
+  <div class="group" id="website" style="margin-top:10px"></div>
+  <div class="group" style="margin-top:10px">${link("https://www.google.com/search?q="+encodeURIComponent(w.name+" boat launch ramp status")+"&tbs=qdr:m","Boat ramp status")}</div>
   <p class="sub">Check that the lake is open to the public before driving out.</p>
   <h2>Water level</h2>${levelBlock(w)}
-  ${past.length?`<h2>Past plants</h2>${items(past.slice(0,8))}`:""}
+  ${past.length?`<h2>Past plants at this lake</h2>${items(past.slice(0,8))}${past.length>8?`<div class="group"><details><summary>Show ${past.length-8} older</summary>${past.slice(8).map(p=>`<p>Week of ${nice(p.date)}, ${esc(p.fish)}</p>`).join("")}</details></div>`:""}`:""}
   <h2>My notes</h2><textarea rows="4" data-note="${esc(w.key)}" aria-label="My notes" placeholder="Best spots, bait, catches…">${esc(notes[w.key])}</textarea></div>`;
 }
 
@@ -281,17 +377,18 @@ const CHIPS={all:"All lakes",upcoming:"Planting soon",planted:"Planted",popular:
 function render(){
   const w=open&&waters.find(x=>x.key===open);if(!w)open=null;
   el("main").hidden=!!w;el("detail").hidden=!w;
-  el("tabs").innerHTML=[["list","lakes","Lakes"],["map","map","Map"],["log","log","Log"],["rules","rules","Limits"]].map(([v,i,t])=>`<button data-view="${v}" class="${view===v?"on":""}">${icon(i)}${t}</button>`).join("");
-  if(w){detail(w);getDrive(w);getWeather(w);return}
+  el("tabs").innerHTML=[["list","water","Lakes"],["map","map","Map"],["fish","lakes","Fish"],["log","log","Log"],["rules","rules","Rules"]].map(([v,i,t])=>`<button data-view="${v}" class="${view===v?"on":""}">${icon(i)}${t}</button>`).join("");
+  if(w){detail(w);getDrive(w);getWeather(w);getWiki(w);return}
   const browse=view==="list"||view==="map";
   el("main").className=view==="list"?"":"plain";
   banner();if(view!=="list")el("banner").hidden=true;
   el("where").innerHTML=icon("pin")+esc(home.zip)+", "+home.radius+" mi";
   el("status").textContent=(stamp?"Planting dates updated "+new Date(stamp).toLocaleDateString("en-US",{month:"short",day:"numeric"}):"Not loaded yet")+(error?". "+error:"");
-  el("filters").hidden=!browse;el("list").hidden=view!=="list";el("map").hidden=el("key").hidden=view!=="map";el("rules").hidden=view!=="rules";el("log").hidden=view!=="log";
+  el("filters").hidden=!browse;el("list").hidden=view!=="list";el("map").hidden=el("key").hidden=view!=="map";el("rules").hidden=view!=="rules";el("log").hidden=view!=="log";el("guide").hidden=view!=="fish";el("hero").hidden=view!=="list";
   el("chips").innerHTML=Object.entries(CHIPS).map(([k,t])=>`<button data-show="${k}" class="${show===k?"on":""}" aria-pressed="${show===k}">${t}</button>`).join("");
   document.querySelector(".tune").className="tune"+(el("fish").value||el("county").value?" on":"");
   if(view==="rules")return drawRules();
+  if(view==="fish")return drawGuide();
   if(view==="log")return drawLog();
   const l=filtered(),extra=[el("fish").value,el("county").value&&el("county").value+" County"].filter(Boolean);
   el("count").textContent=l.length.toLocaleString()+(l.length===1?" lake":" lakes")+(extra.length?" with "+extra.join(" in "):"")+(show==="upcoming"?", soonest first":", nearest first");
@@ -305,6 +402,8 @@ async function refresh(){
   catch(e){error="Couldn't update planting dates. Showing saved data."}
   try{levels=await getJSON("levels.json");save("levels",levels)}catch{}
   try{mountain=await getJSON("mountain.json");save("mountain",mountain)}catch{}
+  try{advice=await getJSON("advisories.json");save("advice",advice)}catch{}
+  try{spots=await getJSON("facilities.json");save("spots",spots)}catch{}
   build();render();
 }
 
@@ -322,6 +421,8 @@ document.addEventListener("click",e=>{
   if("back" in d){open=null;render();scrollTo(0,back);return}
   if("catch" in d){open=null;view="log";render();drawLog().then(()=>el("c-lake")&&(el("c-lake").value=d.catch));scrollTo(0,0);return}
   if(d.del){if(confirm("Delete this catch?"))catches("delete",+d.del).then(drawLog);return}
+  if(d.guide){view="fish";open=null;render();el("fish-"+d.guide.split(" ")[0])?.scrollIntoView();return}
+  if(d.findfish){el("fish").value=d.findfish;el("q").value="";show="all";view="list";limit=60;render();scrollTo(0,0);return}
   if(d.show){show=d.show;limit=60}
   else if("more" in d)limit+=100;
   else if(d.fav){favs=favs.includes(d.fav)?favs.filter(k=>k!==d.fav):[...favs,d.fav];save("favs",favs)}
@@ -339,7 +440,7 @@ function infoBlock(w){
   const search="https://www.google.com/search?q="+encodeURIComponent(w.name+" hours fees phone");
   if(!i)return `<div class="group">${link(search,"Hours, fees and phone")}</div>`;
   const line=(k,v)=>v?`<div class="item"><span class="main"><b>${k}</b><span class="sub">${v}</span></span></div>`:"";
-  return `<div class="group">${line("Hours",i.hours)}${line("Fees",i.fee)}<a class="item" href="tel:${i.phone}"><span class="main">Call ${i.phone}</span>${icon("chev","chev")}</a>${link(i.url||search,i.url?"Visitor page":"Check hours and fees")}</div>`;
+  return `<div class="group">${line("Hours",i.hours)}${line("Fees",i.fee)}<a class="item" href="tel:${i.phone}"><span class="main">Call ${i.phone}</span>${icon("chev","chev")}</a>${i.url?"":link(search,"Check hours and fees")}</div>`;
 }
 function levelBlock(w){
   const l=levels[w.name];
@@ -363,12 +464,12 @@ async function getWeather(w){
   try{
     let x=weather[w.key];
     if(!x||Date.now()-x.at>18e5){
-      const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${w.lat}&longitude=${w.lon}&daily=temperature_2m_max,temperature_2m_min,wind_speed_10m_max,wind_gusts_10m_max,precipitation_probability_max&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=5`);
+      const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${w.lat}&longitude=${w.lon}&daily=temperature_2m_max,temperature_2m_min,wind_speed_10m_max,wind_gusts_10m_max,precipitation_probability_max,sunrise,sunset&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=5`);
       x=weather[w.key]={at:Date.now(),d:(await r.json()).daily};
     }
-    const d=x.d,n=Math.round;
+    const d=x.d,n=Math.round,time=t=>new Date(t).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"});
     el("weather")&&el("weather").classList.remove("pad","sub");
-    put(`<div class="days">${d.time.map((t,i)=>`<div>${short(t,{weekday:"short"})}<b>${n(d.temperature_2m_max[i])}°</b>${n(d.temperature_2m_min[i])}°<span>${d.precipitation_probability_max[i]??0}% rain</span><span>${n(d.wind_speed_10m_max[i])} mph</span><span>gust ${n(d.wind_gusts_10m_max[i])}</span></div>`).join("")}</div>`);
+    put(`<div class="days">${d.time.map((t,i)=>`<div>${short(t,{weekday:"short"})}<b>${n(d.temperature_2m_max[i])}°</b>${n(d.temperature_2m_min[i])}°<span>${d.precipitation_probability_max[i]??0}% rain</span><span>${n(d.wind_speed_10m_max[i])} mph</span><span>gust ${n(d.wind_gusts_10m_max[i])}</span></div>`).join("")}</div>${d.sunrise?`<p class="sub" style="text-align:center;margin:0 0 12px">Today: sunrise ${time(d.sunrise[0])}, sunset ${time(d.sunset[0])}</p>`:""}`);
   }catch{put("Weather isn't available right now.")}
 }
 el("home").addEventListener("submit",async e=>{
@@ -415,6 +516,7 @@ async function drawLog(){
     el("c-list").innerHTML=all.map(c=>`<div class="group" style="margin-bottom:12px">${c.photo?`<img class="catch" src="${c.photo}" alt="">`:""}<div class="item"><span class="main"><b>${esc([c.fish||"Catch",c.size].filter(Boolean).join(", "))}</b><span class="sub">${esc([c.lake,nice(c.date),c.bait].filter(Boolean).join(", "))}</span></span><button class="del" data-del="${c.id}">Delete</button></div></div>`).join("")||`<div class="group pad sub">No catches yet. Save your first one above.</div>`;
   }catch{el("c-list").textContent="The log isn't available in this browser."}
 }
+el("hero").innerHTML=art("Trout");
 el("searchbox").insertAdjacentHTML("afterbegin",icon("search"));document.querySelector(".tune").innerHTML=icon("tune");
 build();render();refresh();
 </script>

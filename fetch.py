@@ -1,5 +1,5 @@
 """Download CDFW's fish planting schedule into data.json (standard library only)."""
-import datetime, http.cookiejar, json, os, re, time, urllib.parse, urllib.request
+import csv, datetime, http.cookiejar, io, json, os, re, time, urllib.parse, urllib.request
 
 BASE = os.environ.get("CDFW_BASE", "https://nrm.dfg.ca.gov/FishPlants/PublicPlantSearch")
 web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -121,6 +121,45 @@ try:
     print(len(levels), "water levels saved")
 except Exception as e:
     print("::warning::Water level download failed:", e)
+
+# Fish safety advice from the state health office (public domain), lakes only. Optional.
+ADVISORIES = os.environ.get("ADVISORY_URL", "https://data.ca.gov/dataset/e1aae2d1-06d3-4899-9e5a-ac05deaf6af7/resource/55b9a341-04e1-4f4a-9839-6eb36e6cc8ed/download/fish-consumption-advisory-serving-recommendations.csv")
+try:
+    text = web.open(ADVISORIES, timeout=180).read().decode("utf-8-sig", "replace")
+    lakes = {}
+    for r in csv.DictReader(io.StringIO(text)):
+        name, species = (r.get("Advisory") or "").strip(), " ".join((r.get("Species") or "").split())
+        if not species or not re.search(r"lake|reservoir|pond", name, re.I):
+            continue
+        a = lakes.setdefault(name, {"county": (r.get("County") or "").strip(), "fish": []})
+        a["fish"].append([species, (r.get("SEN_serving") or "").strip(), (r.get("GEN_serving") or "").strip()])
+    if lakes:
+        with open("advisories.json", "w") as f:
+            json.dump(lakes, f, separators=(",", ":"))
+    print(len(lakes), "lake advisories saved")
+except Exception as e:
+    print("::warning::Fish advisory download failed:", e)
+
+# Boat ramps, fishing spots and tackle shops from OpenStreetMap. Optional.
+OVERPASS = os.environ.get("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
+try:
+    query = ('[out:json][timeout:120];area["ISO3166-2"="US-CA"]->.a;'
+             '(nwr["leisure"~"^(slipway|fishing)$"](area.a);nwr["shop"="fishing"](area.a););out center tags;')
+    body = urllib.parse.urlencode({"data": query}).encode()
+    req = urllib.request.Request(OVERPASS, body, {"User-Agent": "TD-Fisher-Pro/1.0 (personal fishing app)", "Accept": "*/*"})
+    spots = []
+    for el in json.load(urllib.request.urlopen(req, timeout=180))["elements"]:
+        tags, at = el.get("tags", {}), el.get("center", el)
+        if "lat" not in at or tags.get("access") in ("private", "no"):
+            continue
+        kind = "shop" if tags.get("shop") else "ramp" if tags.get("leisure") == "slipway" else "spot"
+        spots.append([kind, tags.get("name", ""), round(at["lat"], 5), round(at["lon"], 5), tags.get("phone", "")])
+    if spots:
+        with open("facilities.json", "w") as f:
+            json.dump(spots, f, separators=(",", ":"))
+    print(len(spots), "ramps, spots and shops saved")
+except Exception as e:
+    print("::warning::Ramp and shop download failed:", e)
 
 # Phone alerts through the free ntfy app, only for newly listed dates.
 topic = os.environ.get("NTFY_TOPIC")
