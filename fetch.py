@@ -1,45 +1,65 @@
 """Download CDFW's fish planting schedule into data.json (standard library only)."""
-import datetime, http.cookiejar, json, os, re, urllib.parse, urllib.request
+import datetime, http.cookiejar, json, os, re, time, urllib.parse, urllib.request
 
 BASE = os.environ.get("CDFW_BASE", "https://nrm.dfg.ca.gov/FishPlants/PublicPlantSearch")
 web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 web.addheaders = [("User-Agent", "Mozilla/5.0 (TD Fisher Pro, personal fishing app, runs once a day)")]
 
-page = web.open(BASE, timeout=90).read().decode("utf-8", "replace")
-tag = re.search(r'<input[^>]*name="__RequestVerificationToken"[^>]*>', page)
-token = re.search(r'value="([^"]+)"', tag.group(0)).group(1)
+def download():
+    page = web.open(BASE, timeout=90).read().decode("utf-8", "replace")
+    tag = re.search(r'<input[^>]*name="__RequestVerificationToken"[^>]*>', page)
+    token = re.search(r'value="([^"]+)"', tag.group(0)).group(1)
 
-form = {"draw": 1, "start": 0, "length": 10000, "search[value]": "", "search[regex]": "false",
-        "order[0][column]": 0, "order[0][dir]": "desc", "PlantTimeFrame": 1,  # 1 = all dates
-        "__RequestVerificationToken": token}
-for i, name in enumerate(["WeekOfPlant", "", "", "WaterName", "Counties", "FishType"]):
-    form.update({f"columns[{i}][data]": name, f"columns[{i}][name]": "",
-                 f"columns[{i}][searchable]": "true", f"columns[{i}][orderable]": "true"})
-req = urllib.request.Request(BASE + "/PlantsResults", urllib.parse.urlencode(form).encode(),
-                             {"X-Requested-With": "XMLHttpRequest"})
-got = json.load(web.open(req, timeout=180))["data"]
-if not got:
-    raise SystemExit("No rows returned; keeping the old data.json")
+    form = {"draw": 1, "start": 0, "length": 10000, "search[value]": "", "search[regex]": "false",
+            "order[0][column]": 0, "order[0][dir]": "desc", "PlantTimeFrame": 1,  # 1 = all dates
+            "__RequestVerificationToken": token}
+    for i, name in enumerate(["WeekOfPlant", "", "", "WaterName", "Counties", "FishType"]):
+        form.update({f"columns[{i}][data]": name, f"columns[{i}][name]": "",
+                     f"columns[{i}][searchable]": "true", f"columns[{i}][orderable]": "true"})
+    req = urllib.request.Request(BASE + "/PlantsResults", urllib.parse.urlencode(form).encode(),
+                                 {"X-Requested-With": "XMLHttpRequest"})
+    got = json.load(web.open(req, timeout=180))["data"]
+    if not got:
+        raise ValueError("no rows returned")
+    return got
 
-rows = [{"name": r["WaterName"].strip(), "county": r["Counties"] or "", "fish": r["FishType"] or "",
-         "date": r["WeekOfPlantStart"][:10], "lat": r["Lat"], "lon": r["Lon"]}
-        for r in got if r.get("WaterName") and r.get("WeekOfPlantStart")]
-
-# Keep past plants the state has since dropped, so history builds up over time.
 try:
     with open("data.json") as f:
         old = json.load(f)["rows"]
 except FileNotFoundError:
     old = []
 key = lambda r: (r["name"], r["county"], r["date"], r["fish"])
-have = {key(r) for r in rows}
-oldest = min(r["date"] for r in rows)
-rows += [r for r in old if r["date"] < oldest and key(r) not in have]
 seen = {key(r) for r in old}
 
-with open("data.json", "w") as f:
-    json.dump({"updated": datetime.datetime.now(datetime.timezone.utc).isoformat(), "rows": rows}, f, separators=(",", ":"))
-print(len(rows), "rows saved")
+# The state's site sometimes errors. Try three times, then publish with the saved data.
+got = None
+for attempt in (1, 2, 3):
+    try:
+        got = download()
+        break
+    except Exception as e:
+        print(f"Planting download attempt {attempt} failed: {e}")
+        if attempt < 3:
+            time.sleep(int(os.environ.get("RETRY_WAIT", "30")))
+
+if got is None:
+    if not old:
+        raise SystemExit("Planting download failed and there is no saved data.json")
+    print("::warning::CDFW planting download failed; keeping the saved data.json")
+    rows = old
+else:
+    rows = [{"name": r["WaterName"].strip(), "county": r["Counties"] or "", "fish": r["FishType"] or "",
+             "date": r["WeekOfPlantStart"][:10], "lat": r["Lat"], "lon": r["Lon"]}
+            for r in got if r.get("WaterName") and r.get("WeekOfPlantStart")]
+
+    # Keep past plants the state has since dropped, so history builds up over time.
+    have = {key(r) for r in rows}
+    oldest = min(r["date"] for r in rows)
+    rows += [r for r in old if r["date"] < oldest and key(r) not in have]
+
+    with open("data.json", "w") as f:
+        json.dump({"updated": datetime.datetime.now(datetime.timezone.utc).isoformat(), "rows": rows}, f, separators=(",", ":"))
+    print(len(rows), "rows saved")
 
 # Mountain lakes where fish were found in CDFW surveys. Optional: a failure here keeps the old file.
 SURVEYS = os.environ.get("SURVEY_URL", "https://services2.arcgis.com/Uq9r85Potqm3MfRV/arcgis/rest/services/biosds102_fmu/FeatureServer/0/query")
